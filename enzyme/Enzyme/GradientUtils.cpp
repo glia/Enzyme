@@ -17,6 +17,7 @@
 // }
 //
 //===----------------------------------------------------------------------===//
+// Modified by Glia, see GLIA-PATCHES.md
 //
 // This file define two helper classes GradientUtils and subclass
 // DiffeGradientUtils. These classes contain utilities for managing the cache,
@@ -5581,7 +5582,14 @@ Value *GradientUtils::invertPointerM(Value *const oval, IRBuilder<> &BuilderM,
 
     return applyChainRule(CD->getType(), Vals, BuilderM, rule);
   } else if (isa<ConstantData>(oval) &&
-             TT.allFloat(oval, DL, /*anythingIsFloat*/ true)) {
+             (TT.allFloat(oval, DL, /*anythingIsFloat*/ true) ||
+              // Glia patch (GLIA-PATCHES.md, 4): a floating-point constant
+              // is a float by its LLVM type, so its shadow is zero even when
+              // type analysis knows nothing about it (`TT == {}`). Without
+              // this, an element of an untyped ConstantVector fell through to
+              // the generic path, which can hand back a non-constant shadow
+              // and trip `cast<Constant>` in the aggregate branches above.
+              oval->getType()->isFPOrFPVectorTy())) {
     return Constant::getNullValue(getShadowType(oval->getType()));
   }
 

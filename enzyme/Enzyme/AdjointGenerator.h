@@ -17,6 +17,7 @@
 // }
 //
 //===----------------------------------------------------------------------===//
+// Modified by Glia, see GLIA-PATCHES.md
 //
 // This file contains an instruction visitor AdjointGenerator that generates
 // the corresponding augmented forward pass code, and adjoints for all
@@ -2627,8 +2628,9 @@ public:
         }
       }
       if (looseTypeAnalysis) {
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer and is constant
         return;
       }
@@ -2636,8 +2638,9 @@ public:
     }
     case Instruction::AShr: {
       if (looseTypeAnalysis) {
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer and is constant
         return;
       }
@@ -2666,8 +2669,9 @@ public:
           }
         }
       if (looseTypeAnalysis) {
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer and is constant
         return;
       }
@@ -2703,8 +2707,9 @@ public:
           }
         }
       if (looseTypeAnalysis) {
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer and is constant
         return;
       }
@@ -2801,8 +2806,9 @@ public:
           }
         }
       if (looseTypeAnalysis) {
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer or is constant
         return;
       }
@@ -2898,8 +2904,9 @@ public:
         }
       if (looseTypeAnalysis) {
         forwardModeInvertedPointerFallback(BO);
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer and is constant
         return;
       }
@@ -2935,8 +2942,9 @@ public:
       }
       if (looseTypeAnalysis) {
         forwardModeInvertedPointerFallback(BO);
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer and is constant
         return;
       }
@@ -3031,8 +3039,9 @@ public:
         }
       if (looseTypeAnalysis) {
         forwardModeInvertedPointerFallback(BO);
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer or is constant
         return;
       }
@@ -3068,8 +3077,9 @@ public:
       }
       if (looseTypeAnalysis) {
         forwardModeInvertedPointerFallback(BO);
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer or is constant
         return;
       }
@@ -3086,8 +3096,9 @@ public:
     case Instruction::Add: {
       if (looseTypeAnalysis) {
         forwardModeInvertedPointerFallback(BO);
-        llvm::errs() << "warning: binary operator is integer and constant: "
-                     << BO << "\n";
+        if (EnzymeTypeWarning)
+          llvm::errs() << "warning: binary operator is integer and constant: "
+                       << BO << "\n";
         // if loose type analysis, assume this integer add is constant
         return;
       }
@@ -3207,10 +3218,13 @@ public:
               args.push_back(op3);
 
             CallInst *cal;
+            // Glia patch 5 (GLIA-PATCHES.md): this is the forward-mode branch,
+            // where Builder2 was never moved off the original instruction, so
+            // the shadow memset has to be built with BuilderZ.
             if (startsWith(funcName, "memset_pattern") ||
                 startsWith(funcName, "llvm.experimental.memset"))
-              cal = Builder2.CreateMemSet(
-                  op0, ConstantInt::get(Builder2.getInt8Ty(), 0), op2, {});
+              cal = BuilderZ.CreateMemSet(
+                  op0, ConstantInt::get(BuilderZ.getInt8Ty(), 0), op2, {});
             else
               cal = BuilderZ.CreateCall(MS.getCalledFunction(), args, Defs);
 
@@ -4423,7 +4437,10 @@ public:
         }
         if (gutils->isConstantInstruction(&I))
           return false;
+        // Glia patch 6 (GLIA-PATCHES.md): umin and smin are integer intrinsics
+        // exactly like umax and smax, and belong in this list.
         if (ID == Intrinsic::umax || ID == Intrinsic::smax ||
+            ID == Intrinsic::umin || ID == Intrinsic::smin ||
             ID == Intrinsic::abs || ID == Intrinsic::sadd_with_overflow ||
             ID == Intrinsic::uadd_with_overflow ||
             ID == Intrinsic::smul_with_overflow ||

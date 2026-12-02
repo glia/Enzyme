@@ -17,6 +17,7 @@
 // }
 //
 //===----------------------------------------------------------------------===//
+// Modified by Glia, see GLIA-PATCHES.md
 //
 // This file contains the implementation of Type Analysis, a utility for
 // computing the underlying data type of LLVM values.
@@ -2770,7 +2771,13 @@ void TypeAnalyzer::visitSelectInst(SelectInst &I) {
 }
 
 void TypeAnalyzer::visitExtractElementInst(ExtractElementInst &I) {
-  updateAnalysis(I.getIndexOperand(), BaseType::Integer, &I);
+  // Glia patch (GLIA-PATCHES.md, 2): like visitInsertElementInst, give the
+  // index operand the canonical register type `{[-1]:Integer}`. The bare
+  // BaseType form is `{[]:Integer}`, which only ever survives to
+  // CanonicalizeInPlace for a non-constant index (constants return early),
+  // where its empty index tripped `assert(pair.first.size() != 0)`.
+  updateAnalysis(I.getIndexOperand(), TypeTree(BaseType::Integer).Only(-1, &I),
+                 &I);
 
   auto &dl = fntypeinfo.Function->getParent()->getDataLayout();
   VectorType *vecType = cast<VectorType>(I.getVectorOperand()->getType());
@@ -2793,10 +2800,24 @@ void TypeAnalyzer::visitExtractElementInst(ExtractElementInst &I) {
 
   } else {
     if (direction & DOWN) {
-      const TypeTree &vecAnalysis = getAnalysis(I.getVectorOperand());
-      // TODO merge of anythings (see selectinst)
-      TypeTree res = vecAnalysis.Lookup(size, dl);
-      updateAnalysis(&I, res.Only(-1, &I), &I);
+      // Glia patch (GLIA-PATCHES.md, 3): the vector operand is a register
+      // value, so its tree is keyed by byte offset (e.g. `{[-1]:Float@float}`)
+      // and has no pointer at offset 0. Upstream called
+      // `vecAnalysis.Lookup(size, dl)`, the inverse of `Only` for a pointer
+      // dereference, which asserts on exactly that shape. With the index
+      // unknown, the result can only carry what holds for every element:
+      // the per-element shift the constant branch uses, intersected over
+      // all elements. Scalable vectors have no fixed element count, so they
+      // get no information.
+      if (!vecType->getElementCount().isScalable()) {
+        const TypeTree &vecAnalysis = getAnalysis(I.getVectorOperand());
+        size_t numElems = vecType->getElementCount().getKnownMinValue();
+        TypeTree res = vecAnalysis.ShiftIndices(dl, 0, size, /*addOffset*/ 0);
+        for (size_t i = 1; i < numElems && res.isKnown(); ++i)
+          res &= vecAnalysis.ShiftIndices(dl, (i * bitsize) / 8, size,
+                                          /*addOffset*/ 0);
+        updateAnalysis(&I, res, &I);
+      }
     }
     if (direction & UP) {
       // propagated upward to unknown location, no analysis
